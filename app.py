@@ -11,7 +11,7 @@ from opentelemetry import trace, baggage, context
 from opentelemetry.context import Context
 from opentelemetry.trace import StatusCode, Status
 from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from opentelemetry.sdk.trace.export import BatchSpanProcessor, SimpleSpanProcessor
 from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
 from opentelemetry.sdk.resources import Resource, SERVICE_NAME
 from opentelemetry.propagate import set_global_textmap, extract, inject
@@ -88,16 +88,18 @@ INBOX: dict[str, dict] = {}
 def init_telemetry():
     """Configures global propagation (W3C TraceContext + Baggage) and OTLP exporter."""
     set_global_textmap(
-        CompositePropagator([
-            TraceContextTextMapPropagator(),
-            W3CBaggagePropagator(),
-        ])
+        CompositePropagator(
+            [
+                TraceContextTextMapPropagator(),
+                W3CBaggagePropagator(),
+            ]
+        )
     )
 
     resource = Resource.create({SERVICE_NAME: SERVICE_NAME_ENV})
     provider = TracerProvider(resource=resource)
     exporter = OTLPSpanExporter(endpoint=OTEL_ENDPOINT, insecure=True)
-    provider.add_span_processor(BatchSpanProcessor(exporter))
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
     trace.set_tracer_provider(provider)
 
 
@@ -291,7 +293,9 @@ async def _run_business_effects(fault_service, delay_service, delay_seconds):
     return should_fail, should_delay
 
 
-def _effects_fields(fault_service, delay_service, delay_seconds, should_fail, should_delay):
+def _effects_fields(
+    fault_service, delay_service, delay_seconds, should_fail, should_delay
+):
     return {
         "fault_service": fault_service,
         "fault_triggered": should_fail,
@@ -344,20 +348,25 @@ async def handle_chain(request: web.Request) -> web.Response:
             except Exception as err:
                 client_span.record_exception(err)
                 client_span.set_status(Status(StatusCode.ERROR, str(err)))
-                downstream_response = {"error": f"Downstream request failed: {str(err)}"}
+                downstream_response = {
+                    "error": f"Downstream request failed: {str(err)}"
+                }
 
-    return _json_response({
-        "workflow": "chain",
-        "service": SERVICE_NAME_ENV,
-        "baggage_user_id": baggage.get_baggage("user.id"),
-        "fault_service": fault_service,
-        "fault_triggered": should_fail,
-        "delay_service": delay_service,
-        "delay_seconds": delay_seconds,
-        "delay_triggered": should_delay,
-        "next_app": NEXT_APP,
-        "downstream": downstream_response,
-    }, failed=should_fail)
+    return _json_response(
+        {
+            "workflow": "chain",
+            "service": SERVICE_NAME_ENV,
+            "baggage_user_id": baggage.get_baggage("user.id"),
+            "fault_service": fault_service,
+            "fault_triggered": should_fail,
+            "delay_service": delay_service,
+            "delay_seconds": delay_seconds,
+            "delay_triggered": should_delay,
+            "next_app": NEXT_APP,
+            "downstream": downstream_response,
+        },
+        failed=should_fail,
+    )
 
 
 async def handle_cqrs_command_local(request: web.Request) -> web.Response:
@@ -418,17 +427,20 @@ async def handle_cqrs_command_local(request: web.Request) -> web.Response:
             span.set_status(Status(StatusCode.ERROR, str(err)))
             projection = {"error": str(err)}
 
-    return _json_response({
-        "workflow": "cqrs",
-        "side": "command",
-        "service": SERVICE_NAME_ENV,
-        "write_model": WRITE_MODEL.get(order_id),
-        "event": event,
-        "projection": projection,
-        **_effects_fields(
-            fault_service, delay_service, delay_seconds, should_fail, should_delay
-        ),
-    }, failed=should_fail)
+    return _json_response(
+        {
+            "workflow": "cqrs",
+            "side": "command",
+            "service": SERVICE_NAME_ENV,
+            "write_model": WRITE_MODEL.get(order_id),
+            "event": event,
+            "projection": projection,
+            **_effects_fields(
+                fault_service, delay_service, delay_seconds, should_fail, should_delay
+            ),
+        },
+        failed=should_fail,
+    )
 
 
 async def handle_cqrs_project(request: web.Request) -> web.Response:
@@ -463,15 +475,18 @@ async def handle_cqrs_project(request: web.Request) -> web.Response:
         span.set_attribute("cqrs.order_id", order_id)
         span.set_attribute("cqrs.side", "query")
 
-    return _json_response({
-        "workflow": "cqrs",
-        "side": "projection",
-        "service": SERVICE_NAME_ENV,
-        "read_model": view,
-        **_effects_fields(
-            fault_service, delay_service, delay_seconds, should_fail, should_delay
-        ),
-    }, failed=should_fail)
+    return _json_response(
+        {
+            "workflow": "cqrs",
+            "side": "projection",
+            "service": SERVICE_NAME_ENV,
+            "read_model": view,
+            **_effects_fields(
+                fault_service, delay_service, delay_seconds, should_fail, should_delay
+            ),
+        },
+        failed=should_fail,
+    )
 
 
 async def handle_cqrs_query(request: web.Request) -> web.Response:
@@ -479,7 +494,9 @@ async def handle_cqrs_query(request: web.Request) -> web.Response:
     tracer = trace.get_tracer(__name__)
     _ensure_user_baggage()
     _set_baggage(WORKFLOW_BAGGAGE_KEY, "cqrs")
-    order_id = request.match_info.get("order_id") or request.rel_url.query.get("order_id")
+    order_id = request.match_info.get("order_id") or request.rel_url.query.get(
+        "order_id"
+    )
 
     fault_service, delay_service, delay_seconds = _apply_fault_delay_from_payload(
         {},
@@ -499,15 +516,18 @@ async def handle_cqrs_query(request: web.Request) -> web.Response:
             span.set_status(Status(StatusCode.ERROR, "order not found"))
             raise web.HTTPNotFound(text=f"order {order_id} not found in read model")
 
-    return _json_response({
-        "workflow": "cqrs",
-        "side": "query",
-        "service": SERVICE_NAME_ENV,
-        "read_model": view,
-        **_effects_fields(
-            fault_service, delay_service, delay_seconds, should_fail, should_delay
-        ),
-    }, failed=should_fail)
+    return _json_response(
+        {
+            "workflow": "cqrs",
+            "side": "query",
+            "service": SERVICE_NAME_ENV,
+            "read_model": view,
+            **_effects_fields(
+                fault_service, delay_service, delay_seconds, should_fail, should_delay
+            ),
+        },
+        failed=should_fail,
+    )
 
 
 async def handle_cqrs_start(request: web.Request) -> web.Response:
@@ -538,9 +558,8 @@ async def handle_cqrs_start(request: web.Request) -> web.Response:
         if isinstance(command_result, dict):
             _mark_downstream_effects_consumed(command_result.get("projection"))
 
-        order_id = (
-            command_result.get("write_model", {}).get("order_id")
-            or payload.get("order_id")
+        order_id = command_result.get("write_model", {}).get("order_id") or payload.get(
+            "order_id"
         )
         span.set_attribute("cqrs.order_id", order_id or "")
 
@@ -555,17 +574,20 @@ async def handle_cqrs_start(request: web.Request) -> web.Response:
                 span.record_exception(err)
                 query_result = {"error": str(err)}
 
-    return _json_response({
-        "workflow": "cqrs",
-        "service": SERVICE_NAME_ENV,
-        "command_url": CQRS_COMMAND_URL,
-        "query_url": CQRS_QUERY_URL,
-        "command": command_result,
-        "query": query_result,
-        **_effects_fields(
-            fault_service, delay_service, delay_seconds, should_fail, should_delay
-        ),
-    }, failed=should_fail)
+    return _json_response(
+        {
+            "workflow": "cqrs",
+            "service": SERVICE_NAME_ENV,
+            "command_url": CQRS_COMMAND_URL,
+            "query_url": CQRS_QUERY_URL,
+            "command": command_result,
+            "query": query_result,
+            **_effects_fields(
+                fault_service, delay_service, delay_seconds, should_fail, should_delay
+            ),
+        },
+        failed=should_fail,
+    )
 
 
 async def handle_outbox_enqueue(request: web.Request) -> web.Response:
@@ -616,17 +638,20 @@ async def handle_outbox_enqueue(request: web.Request) -> web.Response:
             span.set_status(Status(StatusCode.ERROR, str(err)))
             delivery = {"error": str(err)}
 
-    return _json_response({
-        "workflow": "inbox-outbox",
-        "side": "outbox",
-        "service": SERVICE_NAME_ENV,
-        "outbox_entry": entry,
-        "delivery": delivery,
-        "outbox_size": len(OUTBOX),
-        **_effects_fields(
-            fault_service, delay_service, delay_seconds, should_fail, should_delay
-        ),
-    }, failed=should_fail)
+    return _json_response(
+        {
+            "workflow": "inbox-outbox",
+            "side": "outbox",
+            "service": SERVICE_NAME_ENV,
+            "outbox_entry": entry,
+            "delivery": delivery,
+            "outbox_size": len(OUTBOX),
+            **_effects_fields(
+                fault_service, delay_service, delay_seconds, should_fail, should_delay
+            ),
+        },
+        failed=should_fail,
+    )
 
 
 async def handle_inbox_receive(request: web.Request) -> web.Response:
@@ -652,16 +677,18 @@ async def handle_inbox_receive(request: web.Request) -> web.Response:
         with tracer.start_as_current_span("inbox.receive") as span:
             span.set_attribute("inbox.message_id", message_id)
             span.set_attribute("inbox.duplicate", True)
-        return _json_response({
-            "workflow": "inbox-outbox",
-            "side": "inbox",
-            "service": SERVICE_NAME_ENV,
-            "duplicate": True,
-            "inbox_entry": existing,
-            **_effects_fields(
-                fault_service, delay_service, delay_seconds, False, False
-            ),
-        })
+        return _json_response(
+            {
+                "workflow": "inbox-outbox",
+                "side": "inbox",
+                "service": SERVICE_NAME_ENV,
+                "duplicate": True,
+                "inbox_entry": existing,
+                **_effects_fields(
+                    fault_service, delay_service, delay_seconds, False, False
+                ),
+            }
+        )
 
     should_fail, should_delay = await _run_business_effects(
         fault_service, delay_service, delay_seconds
@@ -673,16 +700,23 @@ async def handle_inbox_receive(request: web.Request) -> web.Response:
         existing = INBOX.get(message_id)
         if existing:
             span.set_attribute("inbox.duplicate", True)
-            return _json_response({
-                "workflow": "inbox-outbox",
-                "side": "inbox",
-                "service": SERVICE_NAME_ENV,
-                "duplicate": True,
-                "inbox_entry": existing,
-                **_effects_fields(
-                    fault_service, delay_service, delay_seconds, should_fail, should_delay
-                ),
-            }, failed=should_fail)
+            return _json_response(
+                {
+                    "workflow": "inbox-outbox",
+                    "side": "inbox",
+                    "service": SERVICE_NAME_ENV,
+                    "duplicate": True,
+                    "inbox_entry": existing,
+                    **_effects_fields(
+                        fault_service,
+                        delay_service,
+                        delay_seconds,
+                        should_fail,
+                        should_delay,
+                    ),
+                },
+                failed=should_fail,
+            )
 
         with tracer.start_as_current_span("inbox.process") as process_span:
             process_span.set_attribute("inbox.message_id", message_id)
@@ -696,17 +730,20 @@ async def handle_inbox_receive(request: web.Request) -> web.Response:
             }
             INBOX[message_id] = entry
 
-    return _json_response({
-        "workflow": "inbox-outbox",
-        "side": "inbox",
-        "service": SERVICE_NAME_ENV,
-        "duplicate": False,
-        "inbox_entry": entry,
-        "inbox_size": len(INBOX),
-        **_effects_fields(
-            fault_service, delay_service, delay_seconds, should_fail, should_delay
-        ),
-    }, failed=should_fail)
+    return _json_response(
+        {
+            "workflow": "inbox-outbox",
+            "side": "inbox",
+            "service": SERVICE_NAME_ENV,
+            "duplicate": False,
+            "inbox_entry": entry,
+            "inbox_size": len(INBOX),
+            **_effects_fields(
+                fault_service, delay_service, delay_seconds, should_fail, should_delay
+            ),
+        },
+        failed=should_fail,
+    )
 
 
 async def handle_outbox_start(request: web.Request) -> web.Response:
@@ -777,40 +814,45 @@ async def _outbox_orchestrate(payload: dict) -> web.Response:
             span.record_exception(err)
             duplicate = {"error": str(err)}
 
-    return _json_response({
-        "workflow": "inbox-outbox",
-        "service": SERVICE_NAME_ENV,
-        "target_url": OUTBOX_TARGET_URL,
-        "outbox_entry": entry,
-        "delivery": delivery,
-        "duplicate_delivery": duplicate,
-        "outbox_size": len(OUTBOX),
-        **_effects_fields(
-            fault_service, delay_service, delay_seconds, should_fail, should_delay
-        ),
-    }, failed=should_fail)
+    return _json_response(
+        {
+            "workflow": "inbox-outbox",
+            "service": SERVICE_NAME_ENV,
+            "target_url": OUTBOX_TARGET_URL,
+            "outbox_entry": entry,
+            "delivery": delivery,
+            "duplicate_delivery": duplicate,
+            "outbox_size": len(OUTBOX),
+            **_effects_fields(
+                fault_service, delay_service, delay_seconds, should_fail, should_delay
+            ),
+        },
+        failed=should_fail,
+    )
 
 
 async def handle_meta(request: web.Request) -> web.Response:
-    return web.json_response({
-        "service": SERVICE_NAME_ENV,
-        "chain_services": CHAIN_SERVICES,
-        "cqrs_participants": CQRS_PARTICIPANTS,
-        "outbox_participants": OUTBOX_PARTICIPANTS,
-        "chain_delay_seconds": {
-            "min": CHAIN_DELAY_MIN_SECONDS + 0.01,
-            "max": CHAIN_DELAY_MAX_SECONDS,
-        },
-        "pattern_delay_seconds": {
-            "min": PATTERN_DELAY_MIN_SECONDS,
-            "max": PATTERN_DELAY_MAX_SECONDS,
-        },
-        "cqrs_command_url": CQRS_COMMAND_URL,
-        "cqrs_query_url": CQRS_QUERY_URL,
-        "outbox_target_url": OUTBOX_TARGET_URL,
-        "next_app": NEXT_APP,
-        "workflows": ["chain", "cqrs", "inbox-outbox"],
-    })
+    return web.json_response(
+        {
+            "service": SERVICE_NAME_ENV,
+            "chain_services": CHAIN_SERVICES,
+            "cqrs_participants": CQRS_PARTICIPANTS,
+            "outbox_participants": OUTBOX_PARTICIPANTS,
+            "chain_delay_seconds": {
+                "min": CHAIN_DELAY_MIN_SECONDS + 0.01,
+                "max": CHAIN_DELAY_MAX_SECONDS,
+            },
+            "pattern_delay_seconds": {
+                "min": PATTERN_DELAY_MIN_SECONDS,
+                "max": PATTERN_DELAY_MAX_SECONDS,
+            },
+            "cqrs_command_url": CQRS_COMMAND_URL,
+            "cqrs_query_url": CQRS_QUERY_URL,
+            "outbox_target_url": OUTBOX_TARGET_URL,
+            "next_app": NEXT_APP,
+            "workflows": ["chain", "cqrs", "inbox-outbox"],
+        }
+    )
 
 
 async def handle_ui(request: web.Request) -> web.Response:
