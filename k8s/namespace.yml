@@ -3,4 +3,7 @@ kind: Namespace
 metadata:
   labels:
     istio.io/rev: default
+    share.istio.io/central: "true"
+    share.istio.io/north: "true"
+    share.istio.io/east: "true"
   name: distributed-tracing

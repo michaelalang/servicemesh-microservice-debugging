@@ -2,10 +2,12 @@ import os
 import uuid
 import random
 import asyncio
+from contextvars import ContextVar
 from pathlib import Path
 from datetime import datetime, timezone
 
 from aiohttp import web, ClientSession, ClientTimeout
+from multidict import CIMultiDict, CIMultiDictProxy
 
 from opentelemetry import trace, baggage, context
 from opentelemetry.context import Context
@@ -83,6 +85,9 @@ WRITE_MODEL: dict[str, dict] = {}
 READ_MODEL: dict[str, dict] = {}
 OUTBOX: list[dict] = []
 INBOX: dict[str, dict] = {}
+_request_headers: ContextVar[CIMultiDictProxy[str] | None] = ContextVar(
+    "request_headers", default=None
+)
 
 
 def init_telemetry():
@@ -139,9 +144,18 @@ def _mark_downstream_effects_consumed(result: dict | None) -> None:
 
 
 async def _http_json(method: str, url: str, payload: dict | None = None) -> dict:
-    headers = {}
+    # Normalize names so aiohttp preserves repeated headers with mixed casing.
+    headers = CIMultiDict(
+        (name.lower(), value)
+        for name, value in (_request_headers.get() or {}).items()
+    )
+    # Let aiohttp generate Host from the downstream URL for each service hop.
+    headers.popall("Host", None)
+    # Each call creates a new body, so incoming framing/encoding no longer applies.
+    for name in ("Content-Length", "Transfer-Encoding", "Content-Encoding"):
+        headers.popall(name, None)
     inject(headers)
-    headers["Content-Type"] = "application/json"
+    headers.setdefault("Content-Type", "application/json")
     timeout = ClientTimeout(total=HTTP_TIMEOUT_SECONDS)
     async with ClientSession(timeout=timeout) as session:
         async with session.request(method, url, json=payload, headers=headers) as resp:
@@ -163,10 +177,11 @@ def _json_response(payload: dict, *, failed: bool = False) -> web.Response:
 
 @web.middleware
 async def otel_middleware(request, handler):
-    """Extracts traceparent and baggage from incoming request headers and attaches context."""
+    """Attach incoming headers and trace context for downstream requests."""
     # Start from an empty context so concurrent requests never inherit sibling baggage.
     extracted_ctx = extract(request.headers, context=Context())
     token = context.attach(extracted_ctx)
+    headers_token = _request_headers.set(request.headers)
     tracer = trace.get_tracer(__name__)
 
     try:
@@ -184,6 +199,7 @@ async def otel_middleware(request, handler):
                 span.set_status(Status(StatusCode.ERROR, f"HTTP {response.status}"))
             return response
     finally:
+        _request_headers.reset(headers_token)
         context.detach(token)
 
 
