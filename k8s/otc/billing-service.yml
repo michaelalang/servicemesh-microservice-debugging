@@ -13,7 +13,7 @@ spec:
       debug:
         verbosity: basic
       otlphttp/tempo:
-        endpoint: http://${TEMPOADDR}
+        endpoint: http://otel-collector:4318
         timeout: 30s
         tls:
           insecure: true

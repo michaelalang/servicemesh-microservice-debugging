@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   annotations:
     sidecar.istio.io/nativeSidecar: 'true'
-    sidecar.opentelemetry.io/inject: recommendation-service
+    sidecar.opentelemetry.io/inject: recommendation-service-notail
   name: recommendation-service
   namespace: distributed-tracing
 spec:
@@ -22,8 +22,7 @@ spec:
     metadata:
       annotations:
         sidecar.istio.io/nativeSidecar: 'true'
-        sidecar.opentelemetry.io/inject: recommendation-service
-      creationTimestamp: null
+        sidecar.opentelemetry.io/inject: recommendation-service-notail
       labels:
         app: recommendation-service
     spec:

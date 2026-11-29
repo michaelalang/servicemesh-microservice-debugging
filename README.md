@@ -2,7 +2,15 @@
 
 OpenShift demo for debugging multi-service latency and failures with **Istio**, **OpenTelemetry**, **Grafana Tempo**, and a single Python app deployed as many named microservices.
 
-Faults and delays are **application-level** (OpenTelemetry baggage + intentional errors / sleeps). They are not Istio VirtualService fault injection.
+Commands and helpers use the current `oc` context and namespace
+`distributed-tracing`. Select your target cluster before running them; use
+`oc config current-context` to check the selected context. See the
+[Istio JWKS CA instructions](cluster/README.md) and
+[Dex OIDC setup](k8s/dex/README.md).
+
+Workflow faults/delays use application-level OpenTelemetry baggage. The imported
+VirtualServices also retain `x-api-fail` fault injection and 50/50 API
+gateway v1/v2 routing.
 
 ---
 
@@ -23,10 +31,11 @@ Everything lands in namespace **`distributed-tracing`**.
 | Kind | Name(s) | Role |
 |------|---------|------|
 | App deployments | `frontend` → … → `backend` (20 services) | Same image; identity via `SERVICE_NAME` / `NEXT_APP` |
-| Observability | `tempo`, `grafana` | Trace store + Explore UI |
+| Trace export | `otel-collector:4318` | Existing collector endpoint; standalone Tempo/Grafana Deployments are not applied |
 | Ingress | `gateway-v1` + OpenShift Route | TLS entry to `frontend` |
-| Mesh policy | Sidecar, PeerAuthentication, ServiceEntry, DestinationRule | mTLS + local OTC egress |
-| OTC CRs | one sidecar collector per app (+ `gateway-v1`) | Receive OTLP, export to Tempo |
+| Mesh policy | Backend RequestAuthentication/AuthorizationPolicy; API gateway DestinationRule | Optional Dex group authorization; v1/v2 subsets |
+| OIDC | `dex` + dedicated CA and PVC | Two local users, signed ID tokens over HTTPS |
+| OTC CRs | one sidecar collector per app (+ `gateway-v1`) | Receive OTLP, export to the existing collector |
 
 ### Application chain (default `NEXT_APP` hops)
 
@@ -46,7 +55,9 @@ frontend → api-gateway → auth-service → user-service → session-service
 | `audit-service` | Inbox consumer for outbox demo |
 | `backend` | Chain terminus (no `NEXT_APP`) |
 
-Each app pod typically runs **three containers**: app, Istio sidecar, OpenTelemetry Collector sidecar.
+Each app pod typically runs **three containers**: app, Istio sidecar, OpenTelemetry
+Collector sidecar. The manifests deploy both `api-gateway-v1` and `api-gateway-v2` for the
+`api-gateway` role.
 
 ---
 
@@ -74,8 +85,9 @@ flowchart TB
 
   subgraph otel["Tracing pipeline"]
     OTC["OTC sidecar per pod :4317"]
-    Tempo[("Tempo :4318 / :3200")]
-    Graf["Grafana :3000"]
+    TraceCollector["Existing otel-collector :4318"]
+    Tempo[("External trace backend")]
+    Graf["External Grafana"]
   end
 
   User --> Route --> GW --> VS --> FE
@@ -89,7 +101,7 @@ flowchart TB
   CAT --> OTC
   AUD --> OTC
   BE --> OTC
-  OTC -->|OTLP| Tempo --> Graf
+  OTC -->|OTLP| TraceCollector --> Tempo --> Graf
 ```
 
 ### Fault / delay propagation
@@ -113,7 +125,7 @@ sequenceDiagram
   end
   Hop->>OTC: OTLP export
   OTC->>T: otlphttp
-  Note over T: Default OTC keeps ERROR traces - delay-only may need overlays/notail
+  Note over T: Default deployment uses notail collectors<br/>Successful and error traces are exported
 ```
 
 ---
@@ -125,8 +137,8 @@ sequenceDiagram
 1. Browser hits the OpenShift Route → Istio `gateway-v1` (HTTPS 8443).
 2. VirtualService routes to `frontend:8080`.
 3. UI or API starts a workflow; each hop propagates **W3C `traceparent`** and **baggage**.
-4. Apps export spans to `http://127.0.0.1:4317` (local OTC via ServiceEntry `otel-collector.local`).
-5. OTC ships to Tempo; Grafana Explore queries Tempo on `:3200`.
+4. Apps export spans to `http://127.0.0.1:4317` (their local OTC sidecar).
+5. OTC ships to the existing `http://otel-collector:4318` receiver; inspect traces in its configured Tempo/Grafana backend.
 
 ### Workflows
 
@@ -148,15 +160,15 @@ Baggage keys: `fault.service`, `delay.service`, `delay.seconds`, plus consumed f
 
 ### Tail sampling (important for delays)
 
-Default OTC sidecars use **tail sampling: only-errors**. Fault traces are kept. **Delay-only** successful traces may be dropped.
-
-To keep all traces:
+The deployments select the **`*-notail` collectors**, exporting successful and
+error traces. The error-only collector CRs remain available but are not selected.
+`overlays/notail` remains a compatible entry point for the same injection settings:
 
 ```bash
-kubectl apply -k overlays/notail
+oc -n distributed-tracing apply -k overlays/notail
 ```
 
-That switches inject annotations to `*-notail` collectors (full export).
+This preserves the `*-notail` injection annotations (full export).
 
 ---
 
@@ -175,24 +187,30 @@ configMapGenerator:
 
 This value is replaced into the Certificate, Route, Gateway, and VirtualService.
 
-### Step 2 — Apply the stack
+### Step 2 — Configure Dex, then apply the stack
+
+Complete [Dex credentials and CA trust setup](k8s/dex/README.md) first. Update
+`jwksResolverExtraRootCA` on your Istio CR using the
+[CA trust instructions](cluster/README.md).
 
 ```bash
-# Default: ERROR-only tail sampling
-kubectl apply -k k8s
+# Workshop stack, including Dex and the backend JWT policies
+oc -n distributed-tracing apply -k k8s
 
-# Optional: retain delay-only and successful traces
-kubectl apply -k overlays/notail
+# Compatible entry point with the same full-export collector selection
+oc -n distributed-tracing apply -k overlays/notail
 ```
 
 ### Step 3 — Wait for readiness
 
 ```bash
-kubectl -n distributed-tracing get pods -w
-kubectl -n distributed-tracing get route,gateway,virtualservice
+oc -n distributed-tracing get pods -w
+oc -n distributed-tracing get route,gateway,virtualservice
 ```
 
-Expect app pods with Istio + OTC sidecars, plus `tempo`, `grafana`, and `gateway-v1`.
+Expect app pods with Istio + OTC sidecars, both API gateway versions, `gateway-v1`,
+and Dex. The legacy `tempo` and `grafana` Deployment examples remain outside the
+default apply path; trace export uses the existing collector endpoint.
 
 ### Step 4 — Open the UI
 
@@ -211,6 +229,41 @@ podman build -t quay.io/rhn_support_milang/distributed-tracing:v1.0.0 .
 
 Root kustomize rewrites `localhost/distributed-tracing` → `quay.io/rhn_support_milang/distributed-tracing:v1.0.0`.
 
+### Enable OIDC authorization (optional)
+
+The default `require-backend-jwt` AuthorizationPolicy selects `app: backend`
+and `version: v1`. The deployed backend is `v2`, so the default workflow works
+without a token. `backend-jwt-auth` still validates tokens when supplied;
+omit the Authorization header for the default workflow.
+
+For the OIDC exercise, complete the [Dex setup guide](k8s/dex/README.md), then edit
+`k8s/oidc/authorization-policy.yml` to select the deployed backend:
+
+```yaml
+spec:
+  selector:
+    matchLabels:
+      app: backend
+      version: v2
+```
+
+Keep the remaining policy fields. The current group condition,
+`subscription-premium`, allows Bob and denies Alice. To allow both users, change
+the existing `request.auth.claims[groups]` values to `[tracing-users]`.
+
+```bash
+oc -n distributed-tracing apply -k k8s/oidc
+```
+
+Backend calls now require an allowed user's token. Add
+`-H "Authorization: Bearer ${TOKEN_BOB}"` to the curl examples below for the
+premium-only rule. See the [OIDC policy and verification instructions](k8s/dex/README.md#4-enable-the-authorizationpolicy-for-the-oidc-use-case)
+for expected responses and checks. `overlays/oidc` uses the same policy file;
+applying that overlay alone does not change the selector.
+
+After the exercise, restore `version: v1` in the policy and reapply the command
+above to return the current `v2` backend to the default workflow.
+
 ---
 
 ## 6. Run the demos step by step
@@ -222,7 +275,7 @@ Root kustomize rewrites `localhost/distributed-tracing` → `quay.io/rhn_support
 3. Pick a delay service and optional seconds (1.01–60).
 4. Submit and inspect the JSON (`fault_triggered`, `delay_triggered`, nested `downstream`).
 
-CLI:
+CLI for the default workflow (no token required):
 
 ```bash
 export HOST=tracing.apps.<your-cluster-domain>
@@ -266,8 +319,8 @@ curl -k -X POST "https://${HOST}/api/outbox/start" \
 ```bash
 curl -k "https://${HOST}/api/meta" | jq .
 # Or from inside the cluster:
-kubectl -n distributed-tracing exec deploy/frontend -c frontend -- \
-  curl -s localhost:8080/api/meta | jq .
+oc -n distributed-tracing exec deploy/frontend -c frontend -- \
+  python3 -c 'import urllib.request; print(urllib.request.urlopen("http://localhost:8080/api/meta").read().decode())' | jq .
 ```
 
 ---
@@ -290,10 +343,10 @@ If both are `"none"` or `*_triggered: false`, nothing was injected on that hop.
 
 ```bash
 # Example: fault on payment-service
-kubectl -n distributed-tracing logs -l app=payment-service -c payment-service --tail=100
+oc -n distributed-tracing logs -l app=payment-service -c payment-service --tail=100
 
 # Example: delay on inventory-service (request blocks for delay_seconds)
-kubectl -n distributed-tracing logs -l app=inventory-service -c inventory-service --tail=100
+oc -n distributed-tracing logs -l app=inventory-service -c inventory-service --tail=100
 ```
 
 Look for `Random fault triggered in <service>` and long-running requests matching the delay.
@@ -301,19 +354,23 @@ Look for `Random fault triggered in <service>` and long-running requests matchin
 ### Step 3 — Verify sidecars and inject annotations
 
 ```bash
-kubectl -n distributed-tracing get pods
-kubectl -n distributed-tracing get deploy frontend -o yaml | grep -E 'opentelemetry|istio'
+oc -n distributed-tracing get pods
+oc -n distributed-tracing get deploy frontend -o yaml | grep -E 'opentelemetry|istio'
 
 # OTC / Istio logs if export looks broken
-kubectl -n distributed-tracing logs -l app=frontend --all-containers --tail=50
+oc -n distributed-tracing logs -l app=frontend --all-containers --tail=50
 ```
 
 Pods should show Istio + OTC. Inject annotation is `sidecar.opentelemetry.io/inject: <name>` or `<name>-notail`.
 
 ### Step 4 — Find the trace in Grafana / Tempo
 
+Use the Grafana/Tempo connected to the `otel-collector:4318` receiver. The
+following port-forward examples only apply if the legacy standalone
+Grafana/Tempo Deployments have been installed separately:
+
 ```bash
-kubectl -n distributed-tracing port-forward svc/grafana 3000:3000
+oc -n distributed-tracing port-forward svc/grafana 3000:3000
 # http://localhost:3000  →  admin / admin  →  Explore  →  Tempo
 ```
 
@@ -328,23 +385,23 @@ What to search for:
 
 Tips:
 
-- Combine a **fault** with a delay if you stay on default tail sampling (errors retained).
-- Use `overlays/notail` when debugging **delay-only** runs.
-- Tempo retention in this demo is short (~3h); re-run the workflow if the trace aged out.
+- If you select the optional error-only collectors, combine a **fault** with a delay to retain the trace.
+- The default deployment selects notail collectors, including **delay-only** traces.
+- Check retention in the configured trace backend; the inactive standalone Tempo example uses ~3h.
 
 Direct Tempo API (optional):
 
 ```bash
-kubectl -n distributed-tracing port-forward svc/tempo 3200:3200
+oc -n distributed-tracing port-forward svc/tempo 3200:3200
 # http://localhost:3200
 ```
 
 ### Step 5 — Mesh / ingress sanity checks
 
 ```bash
-kubectl -n distributed-tracing get gateway,virtualservice,destinationrule,serviceentry
-kubectl -n distributed-tracing describe route frontend-route-v1
-kubectl -n distributed-tracing logs -l istio=gateway-v1 --tail=100
+oc -n distributed-tracing get gateway,virtualservice,destinationrule,serviceentry
+oc -n distributed-tracing describe route frontend-route-v1
+oc -n distributed-tracing logs -l istio=gateway-v1 --tail=100
 ```
 
 If the UI never loads, fix hostname / cert / Route before chasing injection.
@@ -353,7 +410,7 @@ If the UI never loads, fix hostname / cert / Route before chasing injection.
 
 | Symptom | Likely cause |
 |---------|----------------|
-| No traces for delay-only | Default ERROR-only tail sampling → apply `overlays/notail` or add a fault |
+| No traces for delay-only | Verify the pod still selects its `*-notail` collector and check its exporter |
 | HTTP 500 but workflow JSON continues | Expected for demo faults (`fault_triggered`); check Tempo ERROR span |
 | Request times out at ~6 minutes | Pattern delay up to 300s; client/gunicorn timeout is 360s — keep delays ≤300 |
 | Delay applied twice on same service | Should not happen; consumed baggage / `_mark_downstream_effects_consumed` prevents re-apply |
@@ -369,9 +426,13 @@ If the UI never loads, fix hostname / cert / Route before chasing injection.
 | `static/index.html` | Workshop UI |
 | `Dockerfile` / `gunicorn_worker.py` | Runtime image (timeout 360s) |
 | `k8s/` | Namespace, mesh policy, deployments, services, OTC, gateway |
-| `k8s/deploy/` | App + Tempo + Grafana deployments |
+| `k8s/deploy/` | Running app deployments; inactive Tempo/Grafana examples |
 | `k8s/otc/` | Tail-sampling OTC CRs |
 | `k8s/otc/no-tail-sampling/` | Full-export OTC CRs |
+| `k8s/dex/` | Dex deployment, TLS CA, two-user configuration, token helpers using the current context |
+| `k8s/oidc/` | Backend JWT policies; select backend v2 to enable Dex group authorization |
+| `overlays/oidc/` | Compatibility alias for the base stack |
+| `cluster/` | Instructions for updating the Istio CR's JWKS CA trust field |
 | `overlays/notail/` | Switch pods to notail collectors |
 | `pipeline.yml` | Tekton multi-arch image build |
 
@@ -383,10 +444,10 @@ If the UI never loads, fix hostname / cert / Route before chasing injection.
 |------|--------|
 | Namespace | `distributed-tracing` |
 | App port | `8080` |
-| Grafana | `:3000` (`admin` / `admin`) |
-| Tempo UI/API | `:3200` · OTLP `:4317` / `:4318` |
+| Trace receiver | `http://otel-collector:4318` |
+| Standalone Grafana/Tempo examples | Present on disk; excluded from default deployment |
 | Chain delay | ~1.01–60s (`CHAIN_DELAY_*` env) |
 | CQRS / Outbox delay | 120–300s |
 | HTTP timeout | 360s (`HTTP_TIMEOUT_SECONDS`) |
-| Default apply | `kubectl apply -k k8s` |
-| Keep all traces | `kubectl apply -k overlays/notail` |
+| Default apply | `oc -n distributed-tracing apply -k k8s` |
+| Keep all traces | `oc -n distributed-tracing apply -k overlays/notail` |

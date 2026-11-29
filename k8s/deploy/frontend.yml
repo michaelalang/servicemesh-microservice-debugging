@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   annotations:
     sidecar.istio.io/nativeSidecar: 'true'
-    sidecar.opentelemetry.io/inject: frontend
+    sidecar.opentelemetry.io/inject: frontend-notail
   name: frontend
   namespace: distributed-tracing
 spec:
@@ -22,8 +22,7 @@ spec:
     metadata:
       annotations:
         sidecar.istio.io/nativeSidecar: 'true'
-        sidecar.opentelemetry.io/inject: frontend
-      creationTimestamp: null
+        sidecar.opentelemetry.io/inject: frontend-notail
       labels:
         app: frontend
     spec:

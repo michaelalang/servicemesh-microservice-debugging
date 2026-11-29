@@ -13,6 +13,8 @@ resources:
 - vs.yml
 - vs-gw.yml
 
+- api-gateway-vs.yml
+- api-gateway-dr.yml
 namespace: distributed-tracing
 
 # Change this value to set the gateway hostname across cert, route, Gateway, and VirtualService.

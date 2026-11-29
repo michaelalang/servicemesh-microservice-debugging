@@ -3,8 +3,8 @@ kind: Deployment
 metadata:
   annotations:
     sidecar.istio.io/nativeSidecar: 'true'
-    sidecar.opentelemetry.io/inject: api-gateway
-  name: api-gateway
+    sidecar.opentelemetry.io/inject: api-gateway-notail
+  name: api-gateway-v1
   namespace: distributed-tracing
 spec:
   progressDeadlineSeconds: 600
@@ -13,6 +13,7 @@ spec:
   selector:
     matchLabels:
       app: api-gateway
+      version: v1
   strategy:
     rollingUpdate:
       maxSurge: 25%
@@ -22,10 +23,10 @@ spec:
     metadata:
       annotations:
         sidecar.istio.io/nativeSidecar: 'true'
-        sidecar.opentelemetry.io/inject: api-gateway
-      creationTimestamp: null
+        sidecar.opentelemetry.io/inject: api-gateway-notail
       labels:
         app: api-gateway
+        version: v1
     spec:
       containers:
         - env:

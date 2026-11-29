@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   annotations:
     sidecar.istio.io/nativeSidecar: 'true'
-    sidecar.opentelemetry.io/inject: review-service
+    sidecar.opentelemetry.io/inject: review-service-notail
   name: review-service
   namespace: distributed-tracing
 spec:
@@ -22,8 +22,7 @@ spec:
     metadata:
       annotations:
         sidecar.istio.io/nativeSidecar: 'true'
-        sidecar.opentelemetry.io/inject: review-service
-      creationTimestamp: null
+        sidecar.opentelemetry.io/inject: review-service-notail
       labels:
         app: review-service
     spec:

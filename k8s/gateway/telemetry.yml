@@ -5,13 +5,13 @@ metadata:
   namespace: distributed-tracing
 spec:
   metrics:
-    - overrides:
-        - match:
-            metric: ALL_METRICS
-        - disabled: false
-      providers:
-        - name: prometheus
+  - overrides:
+    - match:
+        metric: ALL_METRICS
+    - disabled: false
+    providers:
+    - name: prometheus
   tracing:
-    - providers:
-        - name: local
-      randomSamplingPercentage: 100
+  - providers:
+    - name: local
+    randomSamplingPercentage: 100

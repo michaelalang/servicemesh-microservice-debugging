@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   annotations:
     sidecar.istio.io/nativeSidecar: 'true'
-    sidecar.opentelemetry.io/inject: inventory-service
+    sidecar.opentelemetry.io/inject: inventory-service-notail
   name: inventory-service
   namespace: distributed-tracing
 spec:
@@ -22,8 +22,7 @@ spec:
     metadata:
       annotations:
         sidecar.istio.io/nativeSidecar: 'true'
-        sidecar.opentelemetry.io/inject: inventory-service
-      creationTimestamp: null
+        sidecar.opentelemetry.io/inject: inventory-service-notail
       labels:
         app: inventory-service
     spec:

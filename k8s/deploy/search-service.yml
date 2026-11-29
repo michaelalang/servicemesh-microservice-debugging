@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   annotations:
     sidecar.istio.io/nativeSidecar: 'true'
-    sidecar.opentelemetry.io/inject: search-service
+    sidecar.opentelemetry.io/inject: search-service-notail
   name: search-service
   namespace: distributed-tracing
 spec:
@@ -22,8 +22,7 @@ spec:
     metadata:
       annotations:
         sidecar.istio.io/nativeSidecar: 'true'
-        sidecar.opentelemetry.io/inject: search-service
-      creationTimestamp: null
+        sidecar.opentelemetry.io/inject: search-service-notail
       labels:
         app: search-service
     spec:

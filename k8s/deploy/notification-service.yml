@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   annotations:
     sidecar.istio.io/nativeSidecar: 'true'
-    sidecar.opentelemetry.io/inject: notification-service
+    sidecar.opentelemetry.io/inject: notification-service-notail
   name: notification-service
   namespace: distributed-tracing
 spec:
@@ -22,8 +22,7 @@ spec:
     metadata:
       annotations:
         sidecar.istio.io/nativeSidecar: 'true'
-        sidecar.opentelemetry.io/inject: notification-service
-      creationTimestamp: null
+        sidecar.opentelemetry.io/inject: notification-service-notail
       labels:
         app: notification-service
     spec:

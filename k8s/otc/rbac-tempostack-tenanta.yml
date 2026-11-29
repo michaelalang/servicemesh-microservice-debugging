@@ -1,0 +1,14 @@
+# Allow the fan-in otel-collector SA to write traces into TempoStack tenantA
+# via the OpenShift-authenticated gateway (tempo2).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: traces-writer-tenanta-distributed-tracing
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: traces-writer-user
+subjects:
+  - kind: ServiceAccount
+    name: otel-collector
+    namespace: distributed-tracing

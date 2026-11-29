@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   annotations:
     sidecar.istio.io/nativeSidecar: 'true'
-    sidecar.opentelemetry.io/inject: auth-service
+    sidecar.opentelemetry.io/inject: auth-service-notail
   name: auth-service
   namespace: distributed-tracing
 spec:
@@ -22,8 +22,7 @@ spec:
     metadata:
       annotations:
         sidecar.istio.io/nativeSidecar: 'true'
-        sidecar.opentelemetry.io/inject: auth-service
-      creationTimestamp: null
+        sidecar.opentelemetry.io/inject: auth-service-notail
       labels:
         app: auth-service
     spec:

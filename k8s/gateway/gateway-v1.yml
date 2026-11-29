@@ -2,6 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: gateway-v1
+  namespace: distributed-tracing
 spec:
   progressDeadlineSeconds: 600
   replicas: 1
@@ -19,8 +20,7 @@ spec:
       annotations:
         inject.istio.io/templates: gateway
         sidecar.istio.io/componentLogLevel: http:info,http2:info
-        sidecar.opentelemetry.io/inject: "gateway-v1"
-      creationTimestamp: null
+        sidecar.opentelemetry.io/inject: "gateway-v1-notail"
       labels:
         istio: gateway-v1
         sidecar.istio.io/inject: 'true'
@@ -51,3 +51,4 @@ spec:
             defaultMode: 420
             name: openshift-service-ca.crt
           name: service-ca
+      serviceAccount: gw1

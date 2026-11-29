@@ -1,0 +1,19 @@
+apiVersion: security.istio.io/v1
+kind: RequestAuthentication
+metadata:
+  name: backend-jwt-auth
+  namespace: distributed-tracing
+spec:
+  jwtRules:
+  # One Dex issuer/JWKS rule validates tokens from both configured users.
+  - issuer: https://dex.distributed-tracing.svc.cluster.local:5556/dex
+    audiences:
+    - distributed-tracing
+    jwksUri: https://dex.distributed-tracing.svc.cluster.local:5556/dex/keys
+    forwardOriginalToken: true
+    fromHeaders:
+    - name: Authorization
+      prefix: "Bearer "
+  selector:
+    matchLabels:
+      app: backend

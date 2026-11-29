@@ -2,18 +2,39 @@ apiVersion: networking.istio.io/v1
 kind: VirtualService
 metadata:
   name: frontend-service
+  namespace: distributed-tracing
 spec:
   gateways:
-    - distributed-tracing/gateway-v1
+  - gateway-v1
   hosts:
-    - GATEWAY_HOSTNAME
+  - GATEWAY_HOSTNAME
   http:
-    - match:
-        - uri:
-            prefix: /
-      route:
-        - destination:
-            host: frontend.distributed-tracing.svc.cluster.local
-            port:
-              number: 8080
-          weight: 100
+  - fault:
+      abort:
+        httpStatus: 500
+        percentage:
+          value: 100
+    match:
+    - headers:
+        x-api-fail:
+          exact: test
+      uri:
+        prefix: /
+    retries:
+      attempts: 1
+      retryOn: retriable-4xx
+    route:
+    - destination:
+        host: frontend.distributed-tracing.svc.cluster.local
+        port:
+          number: 8080
+      weight: 100
+  - match:
+    - uri:
+        prefix: /
+    route:
+    - destination:
+        host: frontend.distributed-tracing.svc.cluster.local
+        port:
+          number: 8080
+      weight: 100

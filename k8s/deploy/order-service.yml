@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   annotations:
     sidecar.istio.io/nativeSidecar: 'true'
-    sidecar.opentelemetry.io/inject: order-service
+    sidecar.opentelemetry.io/inject: order-service-notail
   name: order-service
   namespace: distributed-tracing
 spec:
@@ -22,8 +22,7 @@ spec:
     metadata:
       annotations:
         sidecar.istio.io/nativeSidecar: 'true'
-        sidecar.opentelemetry.io/inject: order-service
-      creationTimestamp: null
+        sidecar.opentelemetry.io/inject: order-service-notail
       labels:
         app: order-service
     spec:

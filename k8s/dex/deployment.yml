@@ -1,0 +1,80 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dex
+spec:
+  replicas: 1
+  # SQLite has one writer; preserve signing keys across restarts on the PVC.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: dex
+  template:
+    metadata:
+      labels:
+        app: dex
+        # Istiod fetches JWKS directly over Dex TLS, without mesh mTLS.
+        sidecar.istio.io/inject: "false"
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: dex
+        image: ghcr.io/dexidp/dex:v2.46.1
+        command: ["/usr/local/bin/dex", "serve", "/etc/dex/config/config.yaml"]
+        ports:
+        - name: https
+          containerPort: 5556
+        envFrom:
+        - secretRef:
+            name: dex-credentials
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            memory: 256Mi
+        readinessProbe:
+          httpGet:
+            path: /dex/healthz
+            port: https
+            scheme: HTTPS
+          initialDelaySeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /dex/healthz
+            port: https
+            scheme: HTTPS
+          initialDelaySeconds: 20
+        volumeMounts:
+        - name: config
+          mountPath: /etc/dex/config
+          readOnly: true
+        - name: tls
+          mountPath: /etc/dex/tls
+          readOnly: true
+        - name: data
+          mountPath: /var/dex
+        - name: tmp
+          mountPath: /tmp
+      volumes:
+      - name: config
+        configMap:
+          name: dex-config
+      - name: tls
+        secret:
+          secretName: dex-tls
+      - name: data
+        persistentVolumeClaim:
+          claimName: dex-data
+      - name: tmp
+        emptyDir: {}

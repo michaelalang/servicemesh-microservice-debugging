@@ -26,3 +26,4 @@ patches:
 - path: patches/shipping-service.yaml
 - path: patches/user-service.yaml
 - path: patches/gateway-v1.yaml
+- path: patches/api-gateway-v2.yaml

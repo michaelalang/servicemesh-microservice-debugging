@@ -1,0 +1,40 @@
+# The same issuer is used by k8s/oidc/request-authentication.yml.
+# Use port-forward + curl --connect-to to reach this issuer from a workstation.
+issuer: https://dex.distributed-tracing.svc.cluster.local:5556/dex
+storage:
+  type: sqlite3
+  config:
+    file: /var/dex/dex.db
+web:
+  https: 0.0.0.0:5556
+  tlsCert: /etc/dex/tls/tls.crt
+  tlsKey: /etc/dex/tls/tls.key
+  tlsMinVersion: "1.2"
+frontend:
+  dir: /srv/dex/web
+oauth2:
+  grantTypes:
+  - password
+  passwordConnector: local
+expiry:
+  idTokens: 1h
+staticClients:
+- id: distributed-tracing
+  name: Distributed Tracing Workshop
+  secretEnv: DEX_CLIENT_SECRET
+enablePasswordDB: true
+staticPasswords:
+- email: alice@example.com
+  username: alice
+  userID: alice
+  groups:
+  - tracing-users
+  - subscription-premium
+  hashFromEnv: DEX_ALICE_PASSWORD_HASH
+- email: bob@example.com
+  username: bob
+  userID: bob
+  groups:
+  - tracing-users
+  - subscription-basic
+  hashFromEnv: DEX_BOB_PASSWORD_HASH

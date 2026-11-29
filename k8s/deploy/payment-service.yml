@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   annotations:
     sidecar.istio.io/nativeSidecar: 'true'
-    sidecar.opentelemetry.io/inject: payment-service
+    sidecar.opentelemetry.io/inject: payment-service-notail
   name: payment-service
   namespace: distributed-tracing
 spec:
@@ -22,8 +22,7 @@ spec:
     metadata:
       annotations:
         sidecar.istio.io/nativeSidecar: 'true'
-        sidecar.opentelemetry.io/inject: payment-service
-      creationTimestamp: null
+        sidecar.opentelemetry.io/inject: payment-service-notail
       labels:
         app: payment-service
     spec:

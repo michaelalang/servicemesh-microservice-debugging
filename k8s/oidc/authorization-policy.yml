@@ -1,0 +1,22 @@
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: require-backend-jwt
+  namespace: distributed-tracing
+spec:
+  action: ALLOW
+  rules:
+  # Allow Dex members of the shared group.
+  # Match subscription-basic or subscription-premium below for different access.
+  - from:
+    - source:
+        requestPrincipals:
+        - https://dex.distributed-tracing.svc.cluster.local:5556/dex/*
+    when:
+    - key: request.auth.claims[groups]
+      values:
+      - subscription-premium
+  selector:
+    matchLabels:
+      app: backend
+      version: v1

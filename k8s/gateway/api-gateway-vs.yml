@@ -1,0 +1,61 @@
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: api-gateway
+  namespace: distributed-tracing
+spec:
+  gateways:
+  - mesh
+  hosts:
+  - api-gateway
+  - api-gateway.distributed-tracing
+  - api-gateway.distributed-tracing.svc
+  - api-gateway.distributed-tracing.svc.cluster.local
+  http:
+  - fault:
+      abort:
+        httpStatus: 577
+        percentage:
+          value: 100
+    match:
+    - headers:
+        x-api-fail:
+          exact: test
+      sourceLabels:
+        app: frontend
+    route:
+    - destination:
+        host: api-gateway.distributed-tracing.svc.cluster.local
+        port:
+          number: 8080
+      weight: 100
+  - fault:
+      delay:
+        fixedDelay: 4s
+        percentage:
+          value: 100
+    match:
+    - headers:
+        x-api-fail:
+          exact: pass
+      sourceLabels:
+        app: frontend
+    route:
+    - destination:
+        host: api-gateway.distributed-tracing.svc.cluster.local
+        port:
+          number: 8080
+      weight: 100
+  - route:
+    - destination:
+        host: api-gateway.distributed-tracing.svc.cluster.local
+        port:
+          number: 8080
+        subset: v1
+      weight: 50
+    - destination:
+        host: api-gateway.distributed-tracing.svc.cluster.local
+        port:
+          number: 8080
+        subset: v2
+      weight: 50

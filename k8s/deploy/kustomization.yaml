@@ -3,6 +3,7 @@ kind: Kustomization
 resources:
 - analytics-service.yml
 - api-gateway.yml
+- api-gateway-v2.yml
 - audit-service.yml
 - auth-service.yml
 - backend.yml
@@ -22,9 +23,7 @@ resources:
 - shipping-service.yml
 - user-service.yml
 - pvc.yml
-- tempo.yml
 - tempo-cm.yml
-- grafana.yml
 - grafana-ds.yml
 
 namespace: distributed-tracing

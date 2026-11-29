@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   annotations:
     sidecar.istio.io/nativeSidecar: 'true'
-    sidecar.opentelemetry.io/inject: catalog-service
+    sidecar.opentelemetry.io/inject: catalog-service-notail
   name: catalog-service
   namespace: distributed-tracing
 spec:
@@ -22,8 +22,7 @@ spec:
     metadata:
       annotations:
         sidecar.istio.io/nativeSidecar: 'true'
-        sidecar.opentelemetry.io/inject: catalog-service
-      creationTimestamp: null
+        sidecar.opentelemetry.io/inject: catalog-service-notail
       labels:
         app: catalog-service
     spec:
